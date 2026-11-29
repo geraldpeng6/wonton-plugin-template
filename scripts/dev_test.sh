@@ -42,6 +42,9 @@ case "${1:-}" in
   network) [[ -n "${FAKE_GATEWAY:-}" ]] && printf '%s\n' "$FAKE_GATEWAY" ;;
   logs) printf 'plugin-logs:%s\n' "$*" ;;
   inspect) printf '%s\n' "${FAKE_RUNNING:-true}" ;;
+  pull) [[ -n "${FAKE_HIT_FILE:-}" ]] && printf '%s\n' "$*" >>"$FAKE_HIT_FILE"
+    [[ "${FAKE_PULL:-fail}" == ok ]] || exit 1 ;;
+  build) [[ -n "${FAKE_HIT_FILE:-}" ]] && printf '%s\n' "$*" >>"$FAKE_HIT_FILE"; exit 0 ;;
   run)
     # in_core：plugin check 回清单行，plugin pack 回假的包字节。
     [[ -n "${FAKE_HIT_FILE:-}" ]] && printf '%s\n' "$*" >>"$FAKE_HIT_FILE"
@@ -337,6 +340,27 @@ done
 : >"$work/re-hit"
 run 0 "FAKE_HIT_FILE=$work/re-hit" "FAKE_PREVIEW_FILE=$work/install-preview.json" "FAKE_STORED_FILE=$work/unsupported.json" -- reinstall --yes --device auto || true
 has "$(cat "$work/re-hit")" "devices=disk%3A%2Fdev%2Fdisk%2Fby-id%2Fb" "reinstall 也带设备"
+
+## 自建镜像（images/<名字>/）：先试拉发布过的，拉到了用发布的；拉不到才本地构建成清单里的名字和标签。只在这两类
+## 插件上做：kind: system，或仓库里有 images/。
+mkdir -p "$repo/images/web"
+printf 'FROM scratch\n' >"$repo/images/web/Dockerfile"
+printf 'services:\n  web:\n    image: ghcr.io/acme/web:0.1.0\nx-wonton:\n  id: com.example.app\n  version: 1.2.4\n  kind: system\n' >"$repo/docker-compose.yml"
+: >"$work/img-hit"
+run 0 "FAKE_HIT_FILE=$work/img-hit" "FAKE_PULL=ok" "FAKE_PREVIEW_FILE=$work/install-preview.json" -- install --yes || true
+has "$(cat "$work/img-hit")" "pull -q ghcr.io/acme/web:0.1.0" "先试拉发布过的镜像"
+hasnt "$(cat "$work/img-hit")" "build -q -t" "拉到了就用发布的，不构建"
+: >"$work/img-hit"
+run 0 "FAKE_HIT_FILE=$work/img-hit" "FAKE_PULL=fail" "FAKE_PREVIEW_FILE=$work/install-preview.json" -- install --yes || true
+has "$(cat "$work/img-hit")" "build -q -t ghcr.io/acme/web:0.1.0 $repo/images/web" "拉不到就本地构建成清单里的名字和标签"
+# 旧 bash 的空数组会多展开出一个空参数：当作没给。
+run 0 "FAKE_PREVIEW_FILE=$work/preview.json" -- install --yes "" || true
+has "$out" "装好了：示例" "多余的空参数跳过"
+# 没有自建镜像的插件不拉也不构建（app 清单、没有 images/）。
+rm -rf "$repo/images"; : >"$repo/docker-compose.yml"
+: >"$work/img-hit"
+run 0 "FAKE_HIT_FILE=$work/img-hit" "FAKE_PREVIEW_FILE=$work/install-preview.json" -- install --yes || true
+hasnt "$(cat "$work/img-hit")" "pull -q" "没有自建镜像时不拉镜像"
 
 # upgrade：打包→POST upgrade/preview→（--yes）→POST upgrade?grant=，grant 取自预览的权限。
 : >"$work/hit"
