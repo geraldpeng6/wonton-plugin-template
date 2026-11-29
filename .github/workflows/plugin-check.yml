@@ -199,7 +199,8 @@ jobs:
           main()
       # 官方要求（镜像按摘要固定、健康检查、标签、许可证、作者、声明等）里，摘要要等发布流程推完镜像才写回
       # compose，重建自家镜像的 PR 在发布前满足不了，所以 PR 上只跑非官方检查；官方要求由 publish.sh --official
-      # 在推镜像、写回摘要之后统一查。
+      # 在推镜像、写回摘要之后统一查。系统插件（kind: system）check.sh 会自己带 --official，只把自建镜像的摘要
+      # 降成提醒，别的官方要求照常卡。
       - name: 插件包检查
         env:
           WONTON_CORE_IMAGE: ${{ inputs.core-image }}
